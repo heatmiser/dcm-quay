@@ -2,7 +2,7 @@
 profile: production
 exclude_paths:
   - .github/
-  - templates/
+  - playbooks/templates/
 warn_list:
   - experimental
 ...
