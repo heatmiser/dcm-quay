@@ -1,0 +1,170 @@
+---
+# dcm-quay service configuration
+#
+# Vault-provided secrets (pass via -e @vault.yml):
+# dcm_quay_pg_password: ""
+# dcm_quay_database_secret_key: ""
+# dcm_quay_session_secret_key: ""
+# dcm_quay_security_scanner_psk: ""
+# elise_quadlet_registry_username: ""   # registry.redhat.io pull auth
+# elise_quadlet_registry_password: ""   # registry.redhat.io pull auth
+
+# --- Image references ---
+dcm_quay_image: quay.io/heatmiser/dcm-quay
+dcm_quay_image_tag: latest
+dcm_quay_clair_image: registry.redhat.io/quay/clair-rhel9
+dcm_quay_clair_image_tag: v3.16
+dcm_quay_postgres_image: registry.redhat.io/rhel9/postgresql-16
+dcm_quay_postgres_image_tag: latest
+dcm_quay_redis_image: registry.redhat.io/rhel9/redis-7
+dcm_quay_redis_image_tag: latest
+
+# --- Quay configuration ---
+dcm_quay_server_hostname: "quay.{{ ansible_domain }}"
+dcm_quay_preferred_url_scheme: https
+dcm_quay_external_tls_termination: false
+dcm_quay_http_port: 8080
+dcm_quay_https_port: 8443
+dcm_quay_config_dir: /srv/containers/quay/config
+dcm_quay_clair_config_dir: /srv/containers/quay/clair-config
+dcm_quay_storage_backend: LocalStorage
+dcm_quay_storage_path: /datastorage/registry
+dcm_quay_feature_security_scanner: true
+dcm_quay_feature_repo_mirror: true
+dcm_quay_feature_mailing: false
+dcm_quay_repo_mirror_interval: 30
+dcm_quay_repo_mirror_tls_verify: true
+dcm_quay_clair_cpus: 2
+dcm_quay_clair_postgres_max_connections: 300
+dcm_quay_firewall_zone: public
+dcm_quay_registry: registry.redhat.io
+
+# --- elise.quadlet collection interface ---
+elise_quadlet_service_mode: pull
+
+elise_quadlet_env_file_path: /etc/containers/systemd/dcm-quay.env
+
+elise_quadlet_env_vars:
+  POSTGRESQL_PASSWORD: "{{ dcm_quay_pg_password }}"
+
+elise_quadlet_required_packages:
+  - "@container-management"
+  - firewalld
+
+elise_quadlet_firewall_ports:
+  - port: "{{ dcm_quay_http_port }}/tcp"
+    zone: "{{ dcm_quay_firewall_zone }}"
+    permanent: true
+    state: enabled
+  - port: "{{ dcm_quay_https_port }}/tcp"
+    zone: "{{ dcm_quay_firewall_zone }}"
+    permanent: true
+    state: enabled
+
+elise_quadlet_registry: "{{ dcm_quay_registry }}"
+
+elise_quadlet_network:
+  name: dcm-quay-network
+  description: Quay backend network
+  driver: bridge
+  internal: false
+
+elise_quadlet_pod:
+  name: dcm-quay
+  description: Quay Container Registry pod
+  network: dcm-quay-network
+  publish:
+    - "{{ dcm_quay_http_port }}:8080"
+    - "{{ dcm_quay_https_port }}:8443"
+
+elise_quadlet_volumes:
+  - name: dcm-quay-pgdata
+    description: Quay PostgreSQL data volume
+  - name: dcm-quay-clair-pgdata
+    description: Clair PostgreSQL data volume
+  - name: dcm-quay-storage
+    description: Quay image storage volume
+
+elise_quadlet_containers:
+  - name: dcm-quay-postgres
+    description: PostgreSQL database for Red Hat Quay
+    image: "{{ dcm_quay_postgres_image }}:{{ dcm_quay_postgres_image_tag }}"
+    network: dcm-quay-network
+    volumes:
+      - "dcm-quay-pgdata.volume:/var/lib/pgsql/data:Z"
+    env:
+      POSTGRESQL_USER: quay
+      POSTGRESQL_DATABASE: quay
+    start_order: 1
+    health:
+      cmd: pg_isready -U quay -d quay
+      interval: 10s
+      retries: 5
+      timeout: 5s
+
+  - name: dcm-quay-redis
+    description: Redis cache for Red Hat Quay
+    image: "{{ dcm_quay_redis_image }}:{{ dcm_quay_redis_image_tag }}"
+    network: dcm-quay-network
+    start_order: 1
+    health:
+      cmd: redis-cli ping
+      interval: 10s
+      retries: 3
+      timeout: 5s
+
+  - name: dcm-quay-app
+    description: Red Hat Quay container registry
+    image: "{{ dcm_quay_image }}:{{ dcm_quay_image_tag }}"
+    pod: dcm-quay
+    volumes:
+      - "{{ dcm_quay_config_dir }}:/conf/stack:Z"
+      - "dcm-quay-storage.volume:/datastorage:Z"
+    start_order: 2
+    health:
+      cmd: curl -sf http://localhost:8080/health/instance
+      interval: 30s
+      retries: 30
+      timeout: 10s
+
+  - name: dcm-quay-clair-postgres
+    description: PostgreSQL database for Clair vulnerability scanner
+    image: "{{ dcm_quay_postgres_image }}:{{ dcm_quay_postgres_image_tag }}"
+    network: dcm-quay-network
+    volumes:
+      - "dcm-quay-clair-pgdata.volume:/var/lib/pgsql/data:Z"
+    env:
+      POSTGRESQL_USER: clair
+      POSTGRESQL_DATABASE: clair
+      POSTGRESQL_MAX_CONNECTIONS: "{{ dcm_quay_clair_postgres_max_connections }}"
+    podman_args:
+      - "--cpus={{ dcm_quay_clair_cpus }}"
+    start_order: 3
+    health:
+      cmd: pg_isready -U clair -d clair
+      interval: 10s
+      retries: 5
+      timeout: 5s
+
+  - name: dcm-quay-clair
+    description: Clair vulnerability scanner for Red Hat Quay
+    image: "{{ dcm_quay_clair_image }}:{{ dcm_quay_clair_image_tag }}"
+    network: dcm-quay-network
+    volumes:
+      - "{{ dcm_quay_clair_config_dir }}:/clair:Z"
+    env:
+      CLAIR_MODE: combo
+      CLAIR_CONF: /clair/config.yaml
+    podman_args:
+      - "--cpus={{ dcm_quay_clair_cpus }}"
+    start_order: 4
+
+  - name: dcm-quay-mirror
+    description: Quay repository mirroring worker
+    image: "{{ dcm_quay_image }}:{{ dcm_quay_image_tag }}"
+    pod: dcm-quay
+    exec: repomirror
+    volumes:
+      - "{{ dcm_quay_config_dir }}:/conf/stack:Z"
+    start_order: 4
+...

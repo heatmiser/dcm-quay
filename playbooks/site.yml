@@ -1,0 +1,42 @@
+---
+- name: Deploy Red Hat Quay container registry
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - "{{ playbook_dir }}/../vars/quay.yml"
+
+  pre_tasks:
+    - name: Ensure Quay config directory exists
+      ansible.builtin.file:
+        path: "{{ dcm_quay_config_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Ensure Clair config directory exists
+      ansible.builtin.file:
+        path: "{{ dcm_quay_clair_config_dir }}"
+        state: directory
+        mode: "0755"
+
+  tasks:
+    - name: Deploy Quay Quadlet units and EnvironmentFile
+      ansible.builtin.include_role:
+        name: elise.quadlet.deploy
+
+    - name: Render Quay and Clair configuration files
+      ansible.builtin.include_tasks:
+        file: "{{ playbook_dir }}/../tasks/render_conf.yml"
+
+    - name: Initialize Quay PostgreSQL database
+      ansible.builtin.include_tasks:
+        file: "{{ playbook_dir }}/../tasks/init_db.yml"
+
+    - name: Start Quay services
+      ansible.builtin.include_role:
+        name: elise.quadlet.start
+
+    - name: Validate Quay deployment
+      ansible.builtin.include_role:
+        name: elise.quadlet.validate
+...

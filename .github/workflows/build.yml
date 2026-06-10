@@ -1,0 +1,38 @@
+---
+name: Build and Push Container Image
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Login to registry.redhat.io
+        run: >
+          podman login registry.redhat.io
+          --username "${{ secrets.RHSM_USERNAME }}"
+          --password "${{ secrets.RHSM_PASSWORD }}"
+
+      - name: Login to quay.io
+        run: >
+          podman login quay.io
+          --username "${{ secrets.QUAY_USERNAME }}"
+          --password "${{ secrets.QUAY_PASSWORD }}"
+
+      - name: Build container image
+        run: podman build -t quay.io/heatmiser/dcm-quay:latest .
+
+      - name: Push container image
+        run: podman push quay.io/heatmiser/dcm-quay:latest
+...
