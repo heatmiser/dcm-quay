@@ -9,6 +9,7 @@ on:  # yamllint disable-line rule:truthy
 jobs:
   build:
     runs-on: ubuntu-latest
+    environment: deploy
     permissions:
       contents: read
 
@@ -18,21 +19,29 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Login to registry.redhat.io
-        run: >
-          podman login registry.redhat.io
-          --username "${{ secrets.RHSM_USERNAME }}"
-          --password "${{ secrets.RHSM_PASSWORD }}"
+      - name: Log in to registry.redhat.io
+        uses: redhat-actions/podman-login@v1
+        with:
+          registry: registry.redhat.io
+          username: ${{ secrets.REDHAT_USERNAME }}
+          password: ${{ secrets.REDHAT_PASSWORD }}
 
-      - name: Login to quay.io
-        run: >
-          podman login quay.io
-          --username "${{ secrets.QUAY_USERNAME }}"
-          --password "${{ secrets.QUAY_PASSWORD }}"
+      - name: Log in to quay.io
+        uses: redhat-actions/podman-login@v1
+        with:
+          registry: quay.io
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_PASSWORD }}
 
       - name: Build container image
-        run: podman build -t quay.io/heatmiser/dcm-quay:latest .
+        run: podman build -t quay.io/${{ secrets.QUAY_USERNAME }}/dcm-quay:latest .
 
       - name: Push container image
-        run: podman push quay.io/heatmiser/dcm-quay:latest
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          image: dcm-quay
+          tags: latest ${{ github.sha }}
+          registry: quay.io/${{ secrets.QUAY_USERNAME }}
+          username: ${{ secrets.QUAY_USERNAME }}
+          password: ${{ secrets.QUAY_PASSWORD }}
 ...
