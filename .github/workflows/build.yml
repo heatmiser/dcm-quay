@@ -34,7 +34,11 @@ jobs:
           password: ${{ secrets.QUAY_PASSWORD }}
 
       - name: Build container image
-        run: podman build -t quay.io/${{ secrets.QUAY_USERNAME }}/dcm-quay:latest .
+        run: |
+          podman build \
+            -t dcm-quay:latest \
+            -t dcm-quay:${{ github.sha }} \
+            .
 
       - name: Push container image
         uses: redhat-actions/push-to-registry@v2
