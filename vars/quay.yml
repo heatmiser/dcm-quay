@@ -10,7 +10,7 @@
 # elise_quadlet_registry_password: ""   # registry.redhat.io pull auth
 
 # --- Image references ---
-dcm_quay_image: quay.io/heatmiser/dcm-quay
+dcm_quay_image: quay.io/s4v0/dcm-quay
 dcm_quay_image_tag: latest
 dcm_quay_clair_image: registry.redhat.io/quay/clair-rhel9
 dcm_quay_clair_image_tag: v3.16
